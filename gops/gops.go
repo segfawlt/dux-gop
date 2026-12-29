@@ -121,6 +121,14 @@ func (self *GopsUtil) GetAllMetricsWithCursors(procSortBy ProcSortBy, procLimit 
 		log.Errorf("Failed to get system info: %v", err)
 	}
 
+	powerInfo, err := self.GetPower()
+	if err != nil {
+		log.Errorf("Failed to get power info: %v", err)
+	}
+	if powerInfo == nil || !powerInfo.Available {
+		powerInfo = nil
+	}
+
 	var processes []*models.ProcessInfo
 	if processResult != nil {
 		processes = processResult.Processes
@@ -134,6 +142,7 @@ func (self *GopsUtil) GetAllMetricsWithCursors(procSortBy ProcSortBy, procLimit 
 		Processes:  processes,
 		System:     systemInfo,
 		DiskMounts: diskMounts,
+		Power:      powerInfo,
 	}, nil
 }
 

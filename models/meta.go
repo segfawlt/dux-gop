@@ -8,6 +8,7 @@ type SystemMetrics struct {
 	Processes  []*ProcessInfo   `json:"processes"`
 	System     *SystemInfo      `json:"system"`
 	DiskMounts []*DiskMountInfo `json:"diskmounts"`
+	Power      *PowerInfo       `json:"power,omitempty"`
 }
 
 type SystemInfo struct {
@@ -33,6 +34,7 @@ type MetaInfo struct {
 
 	Sensors       *SensorsInfo       `json:"sensors,omitempty"`
 	MemoryModules *MemoryModulesInfo `json:"memorymodules,omitempty"`
+	Power         *PowerInfo         `json:"power,omitempty"`
 	Cursor        string             `json:"cursor,omitempty"`
 }
 

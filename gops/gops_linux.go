@@ -23,10 +23,31 @@ type platformSources struct {
 		info *models.MemoryModulesInfo
 		err  error
 	}
+
+	powerSupplyRoot string
+	powerRead       func(root string) (*models.PowerInfo, error)
+	powerReadWait   time.Duration
+	power           struct {
+		sync.Mutex
+		inflight  bool
+		done      chan struct{}
+		waitUntil time.Time
+		haveRead  bool
+		last      *models.PowerInfo
+		err       error
+	}
 }
 
 func defaultPlatformSources() platformSources {
-	return platformSources{sockDump: dumpSockets, sockDestroys: listenSockDestroys, slowChipRead: readHwmonReadings, slowChipWait: 100 * time.Millisecond, netNS: ownNetNS}
+	return platformSources{
+		sockDump:        dumpSockets,
+		sockDestroys:    listenSockDestroys,
+		slowChipRead:    readHwmonReadings,
+		slowChipWait:    100 * time.Millisecond,
+		netNS:           ownNetNS,
+		powerSupplyRoot: defaultPowerSupplyRoot,
+		powerReadWait:   defaultPowerReadWait,
+	}
 }
 
 func (self *GopsUtil) closePlatform() { self.tails.close() }

@@ -21,7 +21,7 @@ func RegisterHandlers(server *server.Server, grp *huma.Group) {
 		huma.Operation{
 			OperationID: "all",
 			Summary:     "Get All Metrics",
-			Description: "Get all system metrics including CPU, memory, network, and processes",
+			Description: "Get all system metrics including CPU, memory, disk, network, processes, and power",
 			Path:        "/all",
 			Method:      http.MethodGet,
 		},
@@ -194,6 +194,18 @@ func RegisterHandlers(server *server.Server, grp *huma.Group) {
 			Method:      http.MethodGet,
 		},
 		handlers.ProcessDetail,
+	)
+
+	huma.Register(
+		grp,
+		huma.Operation{
+			OperationID: "power",
+			Summary:     "Get Power Info",
+			Description: "Get battery and AC power information",
+			Path:        "/power",
+			Method:      http.MethodGet,
+		},
+		handlers.Power,
 	)
 
 	huma.Register(

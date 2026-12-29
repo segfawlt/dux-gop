@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -17,6 +18,7 @@ const (
 func (m *ResponsiveTUIModel) renderMemDiskPanel(width, height int) string {
 	var lines []string
 	lines = append(lines, m.memorySection(width)...)
+	lines = append(lines, m.powerSection(width)...)
 	lines = append(lines, "")
 	lines = append(lines, m.diskSection(width)...)
 	lines = append(lines, m.sensorSection()...)
@@ -127,6 +129,100 @@ func (m *ResponsiveTUIModel) diskRateLines(width int) []string {
 		"",
 		fmt.Sprintf("R %8s/s %s", formatBytes(uint64(latest.readRate)), readStyle.Render(sparkline(reads, chartWidth, maxRate))),
 		fmt.Sprintf("W %8s/s %s", formatBytes(uint64(latest.writeRate)), writeStyle.Render(sparkline(writes, chartWidth, maxRate))),
+	}
+}
+
+func (m *ResponsiveTUIModel) powerSection(width int) []string {
+	if m.metrics == nil || m.metrics.Power == nil || !m.metrics.Power.Available {
+		return nil
+	}
+
+	p := m.metrics.Power
+	innerWidth := max(width-4, 1)
+	lines := []string{"", m.titleStyle().Render("POWER")}
+
+	if p.Capacity != nil {
+		pct := min(max(*p.Capacity, 0), 100)
+		pctText := fmt.Sprintf("%.1f%%", pct)
+		barWidth := max(min(width-15, innerWidth-len(pctText)-1), 1)
+		color := m.getPowerBarColor(pct, p.State)
+		bar := renderColoredProgressBar(uint64(math.Round(pct*10)), 1000, barWidth, color, "░")
+		line := bar + " " + pctText
+		if lipgloss.Width(line) > innerWidth {
+			line = truncate(pctText, innerWidth)
+		}
+		lines = append(lines, line)
+	}
+
+	if status := formatPowerStatusLine(p, innerWidth); status != "" {
+		lines = append(lines, status)
+	}
+
+	return lines
+}
+
+func (m *ResponsiveTUIModel) getPowerBarColor(pct float64, state string) string {
+	colors := m.getColors()
+	switch state {
+	case models.PowerStateCharging, models.PowerStateFull:
+		return colors.Status.Success
+	case models.PowerStatePlugged:
+		return colors.Status.Info
+	}
+	switch {
+	case pct <= 15:
+		return colors.Status.Error
+	case pct <= 30:
+		return colors.Status.Warning
+	default:
+		return colors.Status.Success
+	}
+}
+
+func formatPowerStatusLine(p *models.PowerInfo, innerWidth int) string {
+	build := func(state string) string {
+		var parts []string
+		if state != "" {
+			parts = append(parts, state)
+		}
+		if p.Watts != nil {
+			parts = append(parts, fmt.Sprintf("%.1fW", *p.Watts))
+		}
+		if p.ACOnline != nil {
+			if *p.ACOnline {
+				parts = append(parts, "AC")
+			} else if p.State != models.PowerStateDischarging {
+				parts = append(parts, "no AC")
+			}
+		}
+		return strings.Join(parts, " ")
+	}
+
+	full := build(p.State)
+	if full == "" || lipgloss.Width(full) <= innerWidth {
+		return full
+	}
+	short := build(shortPowerState(p.State))
+	if lipgloss.Width(short) <= innerWidth {
+		return short
+	}
+	return truncate(short, innerWidth)
+}
+
+func shortPowerState(state string) string {
+	switch state {
+	case models.PowerStateCharging:
+		return "chg"
+	case models.PowerStateDischarging:
+		return "dischg"
+	case models.PowerStatePlugged:
+		return "plug"
+	case models.PowerStateFull:
+		return "full"
+	case models.PowerStateUnknown:
+		return "unk"
+	default:
+		return state
 	}
 }
 

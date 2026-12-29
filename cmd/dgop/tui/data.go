@@ -64,7 +64,7 @@ func (m *ResponsiveTUIModel) fetchData() tea.Cmd {
 	generation := m.fetchGeneration
 
 	return func() tea.Msg {
-		modules := []string{"cpu", "memory", "system", "processes"}
+		modules := []string{"cpu", "memory", "system", "processes", "power"}
 		metrics, err := m.gops.GetMeta(context.Background(), modules, params)
 		if err != nil {
 			return fetchDataMsg{err: err, generation: generation}
@@ -83,6 +83,7 @@ func (m *ResponsiveTUIModel) fetchData() tea.Cmd {
 				Network:   metrics.Network,
 				Disk:      metrics.Disk,
 				Processes: metrics.Processes,
+				Power:     metrics.Power,
 			},
 			generation: generation,
 			cpuCursor:  cpuCursor,

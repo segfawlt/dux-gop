@@ -58,11 +58,12 @@ func rowFor(t *testing.T, rows []any) map[string]any {
 
 func TestIntegrationEndpoints(t *testing.T) {
 	assert.Contains(t, liveJSON(t, "/gops/sensors", http.StatusOK), "sensors")
+	assert.Contains(t, liveJSON(t, "/gops/power", http.StatusOK), "available")
 	if _, err := gops.NewGopsUtil().GetMemoryModules(); err == nil {
 		assert.Contains(t, liveJSON(t, "/gops/memory/modules", http.StatusOK), "modules")
 	}
 	liveJSON(t, "/gops/net-rate?all_interfaces=true", http.StatusOK)
-	liveJSON(t, "/gops/meta?modules=sensors,gpu,memory-modules&gpu_cursor=not-a-cursor&net_rate_all_interfaces=true", http.StatusOK)
+	liveJSON(t, "/gops/meta?modules=sensors,gpu,memory-modules,power&gpu_cursor=not-a-cursor&net_rate_all_interfaces=true", http.StatusOK)
 	liveJSON(t, "/gops/process/2147483647", http.StatusNotFound)
 
 	pid := liveJSON(t, fmt.Sprintf("/gops/process/%d", os.Getpid()), http.StatusOK)["pid"]

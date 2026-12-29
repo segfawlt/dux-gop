@@ -23,6 +23,7 @@ type Collector interface {
 	GetModules() (*models.ModulesInfo, error)
 	GetNetworkInfo() ([]*models.NetworkInfo, error)
 	GetNetworkRatesWithOptions(cursor string, allInterfaces bool) (*models.NetworkRateResponse, error)
+	GetPower() (*models.PowerInfo, error)
 	GetProcessDetail(pid int32) (*models.ProcessDetail, error)
 	GetProcessesWithOptions(opts gops.ProcessOptions) (*models.ProcessListResponse, error)
 	GetSensors(gpuPciIds []string) (*models.SensorsInfo, error)

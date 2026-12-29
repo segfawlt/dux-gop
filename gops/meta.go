@@ -3,6 +3,7 @@ package gops
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -33,8 +34,12 @@ var availableModules = []string{
 }
 
 func (self *GopsUtil) GetModules() (*models.ModulesInfo, error) {
+	mods := slices.Clone(availableModules)
+	if self.hasSystemBattery() {
+		mods = append(mods, "power")
+	}
 	return &models.ModulesInfo{
-		Available: availableModules,
+		Available: mods,
 	}, nil
 }
 
@@ -79,11 +84,15 @@ func (self *GopsUtil) GetMeta(ctx context.Context, modules []string, params Meta
 	meta := &models.MetaInfo{}
 	procOpts, modifier := params.processOptions(modules)
 	hasProcesses := false
+	wantPower := false
 
 	for _, module := range modules {
 		switch strings.ToLower(module) {
 		case "all":
-			return self.loadAllModules(ctx, params, procOpts)
+			explicitPower := slices.ContainsFunc(modules, func(m string) bool {
+				return strings.EqualFold(m, "power")
+			})
+			return self.loadAllModules(ctx, params, procOpts, explicitPower)
 		case "cpu":
 			if cpu, err := self.GetCPUInfoWithCursor(params.CPUCursor); err == nil {
 				meta.CPU = cpu
@@ -135,8 +144,16 @@ func (self *GopsUtil) GetMeta(ctx context.Context, modules []string, params Meta
 			if mm, err := self.GetMemoryModules(); err == nil {
 				meta.MemoryModules = mm
 			}
+		case "power":
+			wantPower = true
 		default:
 			return nil, fmt.Errorf("unknown module: %s", module)
+		}
+	}
+
+	if wantPower {
+		if p, err := self.GetPower(); err == nil && p != nil {
+			meta.Power = p
 		}
 	}
 
@@ -150,7 +167,7 @@ func (self *GopsUtil) GetMeta(ctx context.Context, modules []string, params Meta
 	return meta, nil
 }
 
-func (self *GopsUtil) loadAllModules(ctx context.Context, params MetaParams, procOpts ProcessOptions) (*models.MetaInfo, error) {
+func (self *GopsUtil) loadAllModules(ctx context.Context, params MetaParams, procOpts ProcessOptions, explicitPower bool) (*models.MetaInfo, error) {
 	meta := &models.MetaInfo{}
 	var mu sync.Mutex
 
@@ -374,6 +391,26 @@ func (self *GopsUtil) loadAllModules(ctx context.Context, params MetaParams, pro
 		}
 		mu.Lock()
 		meta.MemoryModules = v
+		mu.Unlock()
+		return nil
+	})
+
+	g.Go(func() error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		v, err := self.GetPower()
+		if err != nil {
+			log.Warn("failed to get power info", "error", err)
+			return nil
+		}
+		if v == nil || (!v.Available && !explicitPower) {
+			return nil
+		}
+		mu.Lock()
+		meta.Power = v
 		mu.Unlock()
 		return nil
 	})

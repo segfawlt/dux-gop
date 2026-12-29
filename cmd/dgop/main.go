@@ -164,6 +164,7 @@ func setupCommands(gopsUtil *gops.GopsUtil) {
 	rootCmd.AddCommand(sensorsCmd)
 	rootCmd.AddCommand(processCmd)
 	rootCmd.AddCommand(memoryModulesCmd)
+	rootCmd.AddCommand(powerCmd)
 	rootCmd.AddCommand(topCmd)
 	rootCmd.AddCommand(serverCmd)
 
@@ -234,6 +235,10 @@ func setupCommands(gopsUtil *gops.GopsUtil) {
 
 	memoryModulesCmd.RunE = func(cmd *cobra.Command, args []string) error {
 		return runMemoryModulesCommand(gopsUtil)
+	}
+
+	powerCmd.RunE = func(cmd *cobra.Command, args []string) error {
+		return runPowerCommand(gopsUtil)
 	}
 
 	topCmd.RunE = func(cmd *cobra.Command, args []string) error {

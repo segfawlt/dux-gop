@@ -27,6 +27,7 @@ type fakeCollector struct {
 	procs   func(opts gops.ProcessOptions) (*models.ProcessListResponse, error)
 	detail  func(pid int32) (*models.ProcessDetail, error)
 	modules func() (*models.MemoryModulesInfo, error)
+	power   func() (*models.PowerInfo, error)
 }
 
 func (self *fakeCollector) GetMeta(_ context.Context, modules []string, params gops.MetaParams) (*models.MetaInfo, error) {
@@ -47,6 +48,10 @@ func (self *fakeCollector) GetMemoryModules() (*models.MemoryModulesInfo, error)
 
 func (self *fakeCollector) GetSensors([]string) (*models.SensorsInfo, error) {
 	return &models.SensorsInfo{Sensors: []models.Sensor{}}, nil
+}
+
+func (self *fakeCollector) GetPower() (*models.PowerInfo, error) {
+	return self.power()
 }
 
 func getJSON(t *testing.T, c server.Collector, path string, want int) map[string]any {
@@ -136,4 +141,36 @@ func TestMemoryModulesAndSensors(t *testing.T) {
 	c.modules = func() (*models.MemoryModulesInfo, error) { return nil, errors.New("memory modules: no source") }
 	body := getJSON(t, c, "/gops/memory/modules", http.StatusInternalServerError)
 	assert.Equal(t, "Unable to retrieve memory modules", body["detail"])
+}
+
+func TestPowerEndpoint(t *testing.T) {
+	capPct := 82.5
+	watts := 18.4
+	ac := true
+	c := &fakeCollector{power: func() (*models.PowerInfo, error) {
+		return &models.PowerInfo{
+			Available: true,
+			ACOnline:  &ac,
+			State:     models.PowerStateCharging,
+			Watts:     &watts,
+			Capacity:  &capPct,
+		}, nil
+	}}
+	body := getJSON(t, c, "/gops/power", http.StatusOK)
+	assert.Equal(t, true, body["available"])
+	assert.Equal(t, true, body["acOnline"])
+	assert.Equal(t, models.PowerStateCharging, body["state"])
+	assert.Equal(t, 18.4, body["watts"])
+	assert.Equal(t, 82.5, body["capacity"])
+
+	c.power = func() (*models.PowerInfo, error) { return &models.PowerInfo{Available: false}, nil }
+	unavail := getJSON(t, c, "/gops/power", http.StatusOK)
+	assert.Equal(t, false, unavail["available"])
+	assert.NotContains(t, unavail, "watts")
+	assert.NotContains(t, unavail, "capacity")
+	assert.NotContains(t, unavail, "acOnline")
+
+	c.power = func() (*models.PowerInfo, error) { return nil, errors.New("boom") }
+	errBody := getJSON(t, c, "/gops/power", http.StatusInternalServerError)
+	assert.Equal(t, "Unable to retrieve power info", errBody["detail"])
 }

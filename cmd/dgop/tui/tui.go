@@ -133,6 +133,11 @@ func (m *ResponsiveTUIModel) applyFetchData(msg fetchDataMsg) {
 		return
 	}
 
+	var prevPower *models.PowerInfo
+	if m.metrics != nil {
+		prevPower = m.metrics.Power
+	}
+
 	m.metrics = msg.metrics
 	m.err = msg.err
 	m.cpuCursor = msg.cpuCursor
@@ -141,6 +146,9 @@ func (m *ResponsiveTUIModel) applyFetchData(msg fetchDataMsg) {
 
 	if m.metrics != nil {
 		m.metrics.DiskMounts = m.diskMounts
+		if m.metrics.Power == nil {
+			m.metrics.Power = prevPower
+		}
 		if m.metrics.CPU != nil {
 			m.cpuHistory = append(m.cpuHistory, m.metrics.CPU.Usage)
 			if len(m.cpuHistory) > maxCPUHistory {
@@ -461,6 +469,9 @@ func (m *ResponsiveTUIModel) minMemDiskLines() int {
 	lines := 4 // MEMORY header + bar + used + breakdown
 	if m.metrics != nil && m.metrics.Memory != nil && m.metrics.Memory.SwapTotal > 0 {
 		lines += 2
+	}
+	if m.metrics != nil && m.metrics.Power != nil && m.metrics.Power.Available {
+		lines += len(m.powerSection(minTerminalWidth * 40 / 100))
 	}
 
 	lines += 2 + 4 // blank + DISK header + 2 mounts

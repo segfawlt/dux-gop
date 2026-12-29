@@ -23,7 +23,7 @@ var versionCmd = &cobra.Command{
 var allCmd = &cobra.Command{
 	Use:   "all",
 	Short: "Get all system metrics",
-	Long:  "Display system information including CPU, memory, disk, network, and process data.",
+	Long:  "Display system information including CPU, memory, disk, network, process, and power data.",
 }
 
 var cpuCmd = &cobra.Command{
@@ -120,6 +120,12 @@ var memoryModulesCmd = &cobra.Command{
 	Use:   "memory-modules",
 	Short: "Get installed memory modules",
 	Long:  "Display installed memory modules (slot, size, type, speed) from DMI data.",
+}
+
+var powerCmd = &cobra.Command{
+	Use:   "power",
+	Short: "Get battery and AC power information",
+	Long:  "Display battery charge, state, power draw, and AC adapter status.",
 }
 
 var topCmd = &cobra.Command{
@@ -350,6 +356,11 @@ func displayAllMetrics(metrics *models.SystemMetrics) {
 
 	if metrics.Memory != nil {
 		displayMemoryInfo(metrics.Memory)
+		fmt.Println()
+	}
+
+	if metrics.Power != nil {
+		displayPower(metrics.Power)
 		fmt.Println()
 	}
 
@@ -734,6 +745,11 @@ func displayMetaInfo(meta *models.MetaInfo) {
 		fmt.Println()
 	}
 
+	if meta.Power != nil {
+		displayPower(meta.Power)
+		fmt.Println()
+	}
+
 	if meta.System != nil {
 		displaySystemInfo(meta.System)
 		fmt.Println()
@@ -947,6 +963,52 @@ func runMemoryModulesCommand(gopsUtil *gops.GopsUtil) error {
 
 	displayMemoryModules(info)
 	return nil
+}
+
+func runPowerCommand(gopsUtil *gops.GopsUtil) error {
+	info, err := gopsUtil.GetPower()
+	if err != nil {
+		return fmt.Errorf("failed to get power info: %w", err)
+	}
+
+	if jsonOutput {
+		return outputJSON(info)
+	}
+
+	displayPower(info)
+	return nil
+}
+
+func displayPower(info *models.PowerInfo) {
+	fmt.Println(titleStyle.Render("POWER"))
+
+	if !info.Available {
+		fmt.Println(valueStyle.Render("  No battery found"))
+		return
+	}
+
+	rows := [][]string{}
+	if info.ACOnline != nil {
+		ac := "offline"
+		if *info.ACOnline {
+			ac = "online"
+		}
+		rows = append(rows, []string{"AC:", ac})
+	}
+	if info.State != "" {
+		rows = append(rows, []string{"State:", info.State})
+	}
+	if info.Capacity != nil {
+		rows = append(rows, []string{"Capacity:", fmt.Sprintf("%.1f%%", *info.Capacity)})
+	}
+	if info.Watts != nil {
+		rows = append(rows, []string{"Power:", fmt.Sprintf("%.1f W", *info.Watts)})
+	}
+	if len(rows) == 0 {
+		fmt.Println(valueStyle.Render("  No power readings available"))
+		return
+	}
+	printTable(rows)
 }
 
 func mhzOfMax(v float64, max *float64) string {

@@ -96,6 +96,9 @@ dgop sensors --gpu-pci-ids 10de:2684
 # Installed memory modules
 dgop memory-modules
 
+# Battery charge, state, power draw and AC status
+dgop power
+
 # Lifetime I/O, swap, open files and systemd unit of one process
 dgop process --pid 1234
 
@@ -184,6 +187,7 @@ Then hit these endpoints:
 - **GET** `/gops/gpu/temp?pciId=10de:2684` - GPU temperature
 - **GET** `/gops/sensors?gpu_pci_ids=10de:2684` - Temperature, fan and power sensors
 - **GET** `/gops/memory/modules` - Installed memory modules
+- **GET** `/gops/power` - Battery and AC power information
 - **GET** `/gops/net-rate?all_interfaces=true` - Network rates of every interface
 - **GET** `/gops/modules` - List available modules
 - **GET** `/gops/meta?modules=cpu,memory&gpu_pci_ids=10de:2684` - Dynamic modules

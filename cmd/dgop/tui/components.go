@@ -88,7 +88,20 @@ func (m *ResponsiveTUIModel) renderProgressBar(used, total uint64, width int, co
 		return strings.Repeat("░", width)
 	}
 
+	emptyChar := "░"
+	if colorType == "cpu" {
+		emptyChar = " "
+	}
 	percentage := float64(used) / float64(total) * 100.0
+	color := m.getProgressBarColor(percentage, colorType)
+	return renderColoredProgressBar(used, total, width, color, emptyChar)
+}
+
+func renderColoredProgressBar(used, total uint64, width int, color, emptyChar string) string {
+	if total == 0 || width <= 0 {
+		return strings.Repeat(emptyChar, max(width, 0))
+	}
+
 	usedWidth := int(math.Round(float64(width) * float64(used) / float64(total)))
 	if usedWidth == 0 && used > 0 {
 		usedWidth = 1
@@ -97,13 +110,7 @@ func (m *ResponsiveTUIModel) renderProgressBar(used, total uint64, width int, co
 		usedWidth = width
 	}
 
-	emptyChar := "░"
-	if colorType == "cpu" {
-		emptyChar = " "
-	}
 	bar := strings.Repeat("▓", usedWidth) + strings.Repeat(emptyChar, width-usedWidth)
-
-	color := m.getProgressBarColor(percentage, colorType)
 	return lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Render(bar)
 }
 
