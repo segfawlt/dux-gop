@@ -739,3 +739,167 @@ func TestGetPower_USBPDProgrammableOnline2(t *testing.T) {
 		assert.Equal(t, models.PowerStatePlugged, info.State)
 	})
 }
+
+func TestGetPower_SignedNegativeDrawUnderFullOrNotCharging(t *testing.T) {
+	for _, status := range []string{"Full", "Not charging"} {
+		t.Run(status+" negative power_now", func(t *testing.T) {
+			root := t.TempDir()
+			writePowerSupply(t, root, "AC", map[string]string{"type": "Mains", "online": "1"})
+			writePowerSupply(t, root, "BAT0", map[string]string{
+				"type": "Battery", "status": status, "power_now": "-18500000", "capacity": "80",
+			})
+			info, err := newPowerTestGops(root).GetPower()
+			require.NoError(t, err)
+			assert.Equal(t, models.PowerStateDischarging, info.State)
+			require.NotNil(t, info.Watts)
+			assert.Equal(t, 18.5, *info.Watts)
+		})
+
+		t.Run(status+" negative current_now x voltage_now", func(t *testing.T) {
+			root := t.TempDir()
+			writePowerSupply(t, root, "AC", map[string]string{"type": "Mains", "online": "1"})
+			writePowerSupply(t, root, "BAT0", map[string]string{
+				"type": "Battery", "status": status, "current_now": "-1500000", "voltage_now": "12000000", "capacity": "80",
+			})
+			info, err := newPowerTestGops(root).GetPower()
+			require.NoError(t, err)
+			assert.Equal(t, models.PowerStateDischarging, info.State)
+			require.NotNil(t, info.Watts)
+			assert.Equal(t, 18.0, *info.Watts)
+		})
+	}
+
+	t.Run("dual battery signed negative draw contributes to net watts", func(t *testing.T) {
+		root := t.TempDir()
+		writePowerSupply(t, root, "AC", map[string]string{"type": "Mains", "online": "1"})
+		writePowerSupply(t, root, "BAT0", map[string]string{
+			"type": "Battery", "status": "Not charging", "power_now": "-12000000", "capacity": "80",
+		})
+		writePowerSupply(t, root, "BAT1", map[string]string{
+			"type": "Battery", "status": "Charging", "power_now": "4000000", "capacity": "50",
+		})
+		info, err := newPowerTestGops(root).GetPower()
+		require.NoError(t, err)
+		assert.Equal(t, models.PowerStateDischarging, info.State)
+		require.NotNil(t, info.Watts)
+		assert.Equal(t, 8.0, *info.Watts)
+	})
+}
+
+func TestGetPower_PerCallerWaitBudget(t *testing.T) {
+	release := make(chan struct{})
+	g := newPowerTestGops(t.TempDir())
+	g.powerReadWait = 45 * time.Millisecond
+	g.powerRead = func(string) (*models.PowerInfo, error) {
+		<-release
+		return &models.PowerInfo{Available: true, State: models.PowerStateCharging, Capacity: new(77.0)}, nil
+	}
+
+	resA := make(chan *models.PowerInfo, 1)
+	go func() {
+		info, _ := g.GetPower()
+		resA <- info
+	}()
+
+	time.Sleep(35 * time.Millisecond)
+	resB := make(chan *models.PowerInfo, 1)
+	go func() {
+		info, _ := g.GetPower()
+		resB <- info
+	}()
+
+	time.Sleep(25 * time.Millisecond)
+	close(release)
+
+	gotA := <-resA
+	gotB := <-resB
+	assert.False(t, gotA.Available, "first caller should time out after 45ms")
+	require.True(t, gotB.Available, "second caller gets its own wait budget and catches the completing read")
+	require.NotNil(t, gotB.Capacity)
+	assert.Equal(t, 77.0, *gotB.Capacity)
+}
+
+func TestGetPower_StaleCacheDropsAfterMaxStale(t *testing.T) {
+	var now atomic.Int64
+	t0 := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	now.Store(t0.UnixNano())
+
+	release := make(chan struct{})
+	var call atomic.Int32
+	g := newPowerTestGops(t.TempDir())
+	g.powerReadWait = 20 * time.Millisecond
+	g.powerMaxStale = 15 * time.Second
+	g.powerNow = func() time.Time { return time.Unix(0, now.Load()) }
+	g.powerRead = func(string) (*models.PowerInfo, error) {
+		if call.Add(1) == 1 {
+			return &models.PowerInfo{Available: true, State: models.PowerStateDischarging, Watts: new(12.0)}, nil
+		}
+		<-release
+		return &models.PowerInfo{Available: true, State: models.PowerStateCharging, Watts: new(28.0)}, nil
+	}
+
+	initial, err := g.GetPower()
+	require.NoError(t, err)
+	require.True(t, initial.Available)
+	require.NotNil(t, initial.Watts)
+	assert.Equal(t, 12.0, *initial.Watts)
+
+	now.Store(t0.Add(5 * time.Second).UnixNano())
+	freshEnough, err := g.GetPower()
+	require.NoError(t, err)
+	assert.True(t, freshEnough.Available)
+
+	now.Store(t0.Add(16 * time.Second).UnixNano())
+	stale, err := g.GetPower()
+	require.NoError(t, err)
+	assert.False(t, stale.Available, "wedged inflight read past maxStale must drop stale cache")
+
+	close(release)
+	require.Eventually(t, func() bool {
+		got, err := g.GetPower()
+		return err == nil && got.Available && got.Watts != nil && *got.Watts == 28.0
+	}, 2*time.Second, 10*time.Millisecond)
+}
+
+func TestGetPower_IgnoredPeripheralPowerSupplies(t *testing.T) {
+	ignored := []string{
+		"ucsi_source_psy_0",
+		"tcpm_source_psy_0",
+		"bluez-battery-0",
+		"bluez_battery_1",
+		"controller-battery-0",
+		"controller_battery_1",
+		"nintendo_switch_joycon",
+		"steam-controller-0",
+		"steam_controller_1",
+		"apple_mfi_fastcharge",
+	}
+	root := t.TempDir()
+	writePowerSupply(t, root, "AC", map[string]string{"type": "Mains", "online": "0"})
+	writePowerSupply(t, root, "macsmc-battery", map[string]string{
+		"type": "Battery", "status": "Discharging", "power_now": "18500000", "capacity": "70",
+	})
+	for _, name := range ignored {
+		writePowerSupply(t, root, name, map[string]string{"type": "Battery", "status": "Discharging", "capacity": "80"})
+	}
+	writePowerSupply(t, root, "ucsi_source_psy_pd", map[string]string{"type": "USB_PD_DRP", "online": "1"})
+	writePowerSupply(t, root, "tcpm_source_psy_pd", map[string]string{"type": "USB_C", "online": "1"})
+
+	info, err := newPowerTestGops(root).GetPower()
+	require.NoError(t, err)
+	require.True(t, info.Available)
+	require.NotNil(t, info.ACOnline)
+	assert.False(t, *info.ACOnline)
+	assert.Equal(t, models.PowerStateDischarging, info.State)
+	require.NotNil(t, info.Watts)
+	assert.Equal(t, 18.5, *info.Watts)
+
+	qcomRoot := t.TempDir()
+	writePowerSupply(t, qcomRoot, "qcom-battmgr-bat", map[string]string{
+		"type": "Battery", "status": "Charging", "power_now": "20000000", "capacity": "55",
+	})
+	qcom, err := newPowerTestGops(qcomRoot).GetPower()
+	require.NoError(t, err)
+	assert.True(t, qcom.Available)
+	assert.Equal(t, models.PowerStateCharging, qcom.State)
+}

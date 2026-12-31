@@ -16,6 +16,7 @@ import (
 const (
 	defaultPowerSupplyRoot = "/sys/class/power_supply"
 	defaultPowerReadWait   = 100 * time.Millisecond
+	defaultPowerMaxStale   = 15 * time.Second
 	powerDeadbandW         = 0.05
 	maxPlausibleW          = 500.0
 )
@@ -44,15 +45,14 @@ func (self *GopsUtil) resolvedPowerRoot() string {
 	return self.powerSupplyRoot
 }
 
-func waitUntilDone(done <-chan struct{}, waitUntil time.Time) {
-	rem := time.Until(waitUntil)
-	if done == nil || rem <= 0 {
+func waitForDone(done <-chan struct{}, wait time.Duration) {
+	if done == nil || wait <= 0 {
 		return
 	}
-	timer := time.NewTimer(rem)
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
 	select {
 	case <-done:
-		timer.Stop()
 	case <-timer.C:
 	}
 }
@@ -69,32 +69,45 @@ func (self *GopsUtil) GetPower() (*models.PowerInfo, error) {
 	if wait <= 0 {
 		wait = defaultPowerReadWait
 	}
+	maxStale := self.powerMaxStale
+	if maxStale <= 0 {
+		maxStale = defaultPowerMaxStale
+	}
+	now := self.powerNow
+	if now == nil {
+		now = time.Now
+	}
 
 	self.power.Lock()
 	if !self.power.inflight {
 		self.power.inflight = true
 		done := make(chan struct{})
 		self.power.done = done
-		self.power.waitUntil = time.Now().Add(wait)
 		go func() {
 			info, err := read(root)
+			finishedAt := now()
 			self.power.Lock()
 			self.power.last = clonePowerInfo(info)
 			self.power.err = err
+			self.power.readAt = finishedAt
 			self.power.haveRead = true
 			self.power.inflight = false
 			self.power.Unlock()
 			close(done)
 		}()
 	}
-	done, waitUntil := self.power.done, self.power.waitUntil
+	done := self.power.done
 	self.power.Unlock()
 
-	waitUntilDone(done, waitUntil)
+	waitForDone(done, wait)
+	checkAt := now()
 
 	self.power.Lock()
 	defer self.power.Unlock()
 	if !self.power.haveRead || (self.power.last == nil && self.power.err == nil) {
+		return &models.PowerInfo{Available: false}, nil
+	}
+	if self.power.inflight && checkAt.Sub(self.power.readAt) > maxStale {
 		return &models.PowerInfo{Available: false}, nil
 	}
 	return clonePowerInfo(self.power.last), self.power.err
@@ -165,10 +178,24 @@ func readPowerSupplies(root string) (*models.PowerInfo, error) {
 
 func isIgnoredPowerSupplyName(name string) bool {
 	lower := strings.ToLower(name)
-	return strings.HasPrefix(lower, "hid-") ||
-		strings.HasPrefix(lower, "hidpp_") ||
-		strings.Contains(lower, "wacom") ||
-		strings.Contains(lower, "source-psy")
+	for _, token := range []string{
+		"wacom",
+		"source-psy",
+		"source_psy",
+		"bluez-battery",
+		"bluez_battery",
+		"controller-battery",
+		"controller_battery",
+		"joycon",
+		"steam-controller",
+		"steam_controller",
+		"apple_mfi_fastcharge",
+	} {
+		if strings.Contains(lower, token) {
+			return true
+		}
+	}
+	return strings.HasPrefix(lower, "hid-") || strings.HasPrefix(lower, "hidpp_")
 }
 
 func isLinePowerType(typ string) bool {
@@ -250,6 +277,12 @@ func applyBatteryWatts(b *batteryReading, rawWatts float64) {
 	case strings.EqualFold(b.status, "Discharging"):
 		b.signedWatts = -b.absWatts
 	case strings.EqualFold(b.status, "Full"), strings.EqualFold(b.status, "Not charging"):
+		if rawWatts < -powerDeadbandW {
+			// Signed drivers report active discharge as negative power or current
+			// even while status stays Full or Not charging.
+			b.signedWatts = rawWatts
+			return
+		}
 		if b.absWatts > powerDeadbandW {
 			b.powerGlitch = true
 			return

@@ -27,14 +27,16 @@ type platformSources struct {
 	powerSupplyRoot string
 	powerRead       func(root string) (*models.PowerInfo, error)
 	powerReadWait   time.Duration
+	powerMaxStale   time.Duration
+	powerNow        func() time.Time
 	power           struct {
 		sync.Mutex
-		inflight  bool
-		done      chan struct{}
-		waitUntil time.Time
-		haveRead  bool
-		last      *models.PowerInfo
-		err       error
+		inflight bool
+		done     chan struct{}
+		readAt   time.Time
+		haveRead bool
+		last     *models.PowerInfo
+		err      error
 	}
 }
 
@@ -47,6 +49,7 @@ func defaultPlatformSources() platformSources {
 		netNS:           ownNetNS,
 		powerSupplyRoot: defaultPowerSupplyRoot,
 		powerReadWait:   defaultPowerReadWait,
+		powerMaxStale:   defaultPowerMaxStale,
 	}
 }
 
